@@ -241,6 +241,9 @@ check_io_read_finish(void **state) {
     r = ifapi_io_read_finish(&io, &buffer[0], &count);
     assert_int_equal(r, TSS2_FAPI_RC_IO_ERROR);
 
+    io.stream = MOCK_STREAM;
+    io.buffer_idx = 0;
+
     will_return(__wrap_read, 8);
     errno = 0;
     r = ifapi_io_read_finish(&io, &buffer[0], &count);
@@ -253,6 +256,8 @@ check_io_read_finish(void **state) {
 
     will_return(__wrap_read, 10);
     errno = 0;
+    io.stream = MOCK_STREAM;
+    io.buffer_idx = 0;
     r = ifapi_io_read_finish(&io, NULL, &count);
     assert_int_equal(r, TSS2_RC_SUCCESS);
 

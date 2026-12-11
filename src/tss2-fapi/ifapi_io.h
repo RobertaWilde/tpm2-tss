@@ -14,6 +14,43 @@
 #include "tss2_common.h" // for TSS2_RC
 #include "tss2_fapi.h"   // for FAPI_POLL_HANDLE
 
+typedef enum IFAPI_IO_STAGE {
+    IFAPI_IO_STAGE_IDLE = 0,
+    IFAPI_IO_STAGE_READ_OPEN,
+    IFAPI_IO_STAGE_READ_STAT,
+    IFAPI_IO_STAGE_READ_DIR,
+    IFAPI_IO_STAGE_READ_LOCK,
+    IFAPI_IO_STAGE_READ_BUFFER,
+    IFAPI_IO_STAGE_READ_NONBLOCK,
+    IFAPI_IO_STAGE_READ_READ,
+    IFAPI_IO_STAGE_READ_CLOSE,
+    IFAPI_IO_STAGE_WRITE_BUFFER,
+    IFAPI_IO_STAGE_WRITE_OPEN,
+    IFAPI_IO_STAGE_WRITE_FDOPEN,
+    IFAPI_IO_STAGE_WRITE_LOCK,
+    IFAPI_IO_STAGE_WRITE_NONBLOCK,
+    IFAPI_IO_STAGE_WRITE_WRITE,
+    IFAPI_IO_STAGE_WRITE_CLOSE,
+    IFAPI_IO_STAGE_RESET,
+    IFAPI_IO_STAGE_COUNT
+} IFAPI_IO_STAGE;
+
+typedef struct IFAPI_IO_AUDIT {
+    uint64_t opened;
+    uint64_t closed;
+    uint64_t live;
+    uint64_t peak_live;
+    uint64_t failed;
+    uint64_t acquire_ns_total;
+    uint64_t acquire_ns_max;
+    uint64_t stage_attempts[IFAPI_IO_STAGE_COUNT];
+    uint64_t stage_failures[IFAPI_IO_STAGE_COUNT];
+    IFAPI_IO_STAGE stage;
+    IFAPI_IO_STAGE acquire_stage;
+    int fd;
+    uint64_t acquire_start_ns;
+} IFAPI_IO_AUDIT;
+
 typedef struct IFAPI_IO {
     FILE       *stream;
     short       pollevents;
@@ -21,6 +58,7 @@ typedef struct IFAPI_IO {
     char       *char_rbuffer;
     size_t      buffer_length;
     size_t      buffer_idx;
+    IFAPI_IO_AUDIT audit;
 } IFAPI_IO;
 
 #ifdef TEST_FAPI_ASYNC
@@ -51,6 +89,12 @@ ifapi_io_write_async(struct IFAPI_IO *io,
 
 TSS2_RC
 ifapi_io_write_finish(struct IFAPI_IO *io);
+
+const char *ifapi_io_stage_name(IFAPI_IO_STAGE stage);
+uint64_t ifapi_io_audit_live(const struct IFAPI_IO *io);
+int ifapi_io_audit_verify(const struct IFAPI_IO *io);
+void ifapi_io_audit_report(const struct IFAPI_IO *io, const char *phase);
+void ifapi_io_reset(struct IFAPI_IO *io);
 
 TSS2_RC
 ifapi_io_check_file_writeable(const char *file);

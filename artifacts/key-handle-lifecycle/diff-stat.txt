@@ -1,0 +1,7 @@
+ Makefile-test.am                    |  25 ++++
+ src/tss2-fapi/api/Fapi_Finalize.c   |   6 +
+ src/tss2-fapi/api/Fapi_Initialize.c |   8 ++
+ src/tss2-fapi/ifapi_io.c            | 250 +++++++++++++++++++++++++++++++++---
+ src/tss2-fapi/ifapi_io.h            |  44 +++++++
+ test/unit/fapi-io.c                 |   5 +
+ 6 files changed, 319 insertions(+), 19 deletions(-)

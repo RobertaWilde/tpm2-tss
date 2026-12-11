@@ -1,0 +1,39 @@
+[1/5] Whitespace check
+[2/5] Regenerate the Autotools build system when needed
+[3/5] Configure a unit-free out-of-tree build
+[4/5] Build the key-store handle lifecycle test
+make: Entering directory '/tmp/uid80388-kh-default-build'
+  CC       test/unit/fapi_key_handle_lifecycle-fapi-key-handle-lifecycle.o
+  CC       src/tss2-fapi/test_unit_fapi_key_handle_lifecycle-ifapi_io.o
+  CC       src/tss2-fapi/tss2_policy_libtss2_policy_la-ifapi_io.lo
+  CC       src/tss2-fapi/libtss2_fapi_la-ifapi_io.lo
+  CCLD     src/tss2-fapi/libtss2-fapi.la
+  CCLD     src/tss2-policy/libtss2-policy.la
+  CCLD     test/unit/fapi-key-handle-lifecycle
+make: Leaving directory '/tmp/uid80388-kh-default-build'
+[5/5] Run functional, stress and soak checks
+ERROR:fapi:/home/dev/feedback/uid80388/src/tss2-fapi/ifapi_io.c:173:ifapi_io_audit_report() Key-store handle leak in ifapi_io_reset: acquire_stage=key-store-write-open current_stage=key-store-write-nonblocking fd=3 live=1 opened=1 closed=0 
+ERROR:fapi:/home/dev/feedback/uid80388/src/tss2-fapi/ifapi_io.c:302:ifapi_io_read_async() Open file "/nonexistent/tpm2-tss-uid80388/key.json": No such file or directory 
+ERROR:fapi:/home/dev/feedback/uid80388/src/tss2-fapi/ifapi_io.c:471:ifapi_io_write_async() ErrorCode (0x0006000a) Open file "/nonexistent/tpm2-tss-uid80388/key.json" for writing: No such file or directory 
+key-handle-lifecycle: profile=quick cycles=2000 soak_seconds=0 temp=/tmp/tss2-key-handle-5AzI8B
+key-handle-lifecycle: cycles=2000 samples=2000 p50_first_ns=11820 p50_last_ns=13050 trend_ratio=1.104
+key-handle-lifecycle: cycles=2000 opened=4000 closed=4000 live=0 acquire_avg_ns=3811 acquire_max_ns=138263
+checks=6047 failures=0
+KEY_HANDLE_LIFECYCLE: RESULT: PASS
+ERROR:fapi:/home/dev/feedback/uid80388/src/tss2-fapi/ifapi_io.c:173:ifapi_io_audit_report() Key-store handle leak in ifapi_io_reset: acquire_stage=key-store-write-open current_stage=key-store-write-nonblocking fd=3 live=1 opened=1 closed=0 
+ERROR:fapi:/home/dev/feedback/uid80388/src/tss2-fapi/ifapi_io.c:302:ifapi_io_read_async() Open file "/nonexistent/tpm2-tss-uid80388/key.json": No such file or directory 
+ERROR:fapi:/home/dev/feedback/uid80388/src/tss2-fapi/ifapi_io.c:471:ifapi_io_write_async() ErrorCode (0x0006000a) Open file "/nonexistent/tpm2-tss-uid80388/key.json" for writing: No such file or directory 
+key-handle-lifecycle: profile=full cycles=20000 soak_seconds=0 temp=/tmp/tss2-key-handle-rSSQaF
+key-handle-lifecycle: cycles=20000 samples=20000 p50_first_ns=14021 p50_last_ns=13170 trend_ratio=0.939
+key-handle-lifecycle: cycles=20000 opened=40000 closed=40000 live=0 acquire_avg_ns=3688 acquire_max_ns=4085526
+checks=60065 failures=0
+KEY_HANDLE_LIFECYCLE: RESULT: PASS
+ERROR:fapi:/home/dev/feedback/uid80388/src/tss2-fapi/ifapi_io.c:173:ifapi_io_audit_report() Key-store handle leak in ifapi_io_reset: acquire_stage=key-store-write-open current_stage=key-store-write-nonblocking fd=3 live=1 opened=1 closed=0 
+ERROR:fapi:/home/dev/feedback/uid80388/src/tss2-fapi/ifapi_io.c:302:ifapi_io_read_async() Open file "/nonexistent/tpm2-tss-uid80388/key.json": No such file or directory 
+ERROR:fapi:/home/dev/feedback/uid80388/src/tss2-fapi/ifapi_io.c:471:ifapi_io_write_async() ErrorCode (0x0006000a) Open file "/nonexistent/tpm2-tss-uid80388/key.json" for writing: No such file or directory 
+key-handle-lifecycle: profile=full cycles=2000000 soak_seconds=10 temp=/tmp/tss2-key-handle-hy3PUF
+key-handle-lifecycle: cycles=577339 samples=577339 p50_first_ns=14410 p50_last_ns=13951 trend_ratio=0.968
+key-handle-lifecycle: cycles=577339 opened=1154678 closed=1154678 live=0 acquire_avg_ns=3784 acquire_max_ns=3791065
+checks=1732639 failures=0
+KEY_HANDLE_LIFECYCLE: RESULT: PASS
+VERIFY_KEY_HANDLE_LIFECYCLE_OK

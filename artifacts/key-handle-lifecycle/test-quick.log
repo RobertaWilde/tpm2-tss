@@ -1,0 +1,8 @@
+ERROR:fapi:/home/dev/feedback/uid80388/src/tss2-fapi/ifapi_io.c:173:ifapi_io_audit_report() Key-store handle leak in ifapi_io_reset: acquire_stage=key-store-write-open current_stage=key-store-write-nonblocking fd=3 live=1 opened=1 closed=0 
+ERROR:fapi:/home/dev/feedback/uid80388/src/tss2-fapi/ifapi_io.c:302:ifapi_io_read_async() Open file "/nonexistent/tpm2-tss-uid80388/key.json": No such file or directory 
+ERROR:fapi:/home/dev/feedback/uid80388/src/tss2-fapi/ifapi_io.c:471:ifapi_io_write_async() ErrorCode (0x0006000a) Open file "/nonexistent/tpm2-tss-uid80388/key.json" for writing: No such file or directory 
+key-handle-lifecycle: profile=quick cycles=2000 soak_seconds=0 temp=/tmp/tss2-key-handle-5AzI8B
+key-handle-lifecycle: cycles=2000 samples=2000 p50_first_ns=11820 p50_last_ns=13050 trend_ratio=1.104
+key-handle-lifecycle: cycles=2000 opened=4000 closed=4000 live=0 acquire_avg_ns=3811 acquire_max_ns=138263
+checks=6047 failures=0
+KEY_HANDLE_LIFECYCLE: RESULT: PASS

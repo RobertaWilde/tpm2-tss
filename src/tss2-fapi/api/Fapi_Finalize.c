@@ -51,12 +51,18 @@ Fapi_Finalize(FAPI_CONTEXT **context) {
     TSS2_TCTI_CONTEXT *tcti = NULL;
 
     if ((*context)->esys) {
+        ifapi_session_clean(*context);
+        ifapi_primary_clean(*context);
+        ifapi_io_reset(&(*context)->io);
+
         Esys_GetTcti((*context)->esys, &tcti);
         Esys_Finalize(&((*context)->esys));
         if (tcti) {
             LOG_TRACE("Finalizing TCTI");
             Tss2_TctiLdr_Finalize(&tcti);
         }
+    } else {
+        ifapi_io_reset(&(*context)->io);
     }
 
     /* Finalize the keystore module. */

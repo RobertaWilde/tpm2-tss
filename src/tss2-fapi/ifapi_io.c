@@ -13,10 +13,12 @@
 #include <fcntl.h>    // for fcntl, flock, F_GETFL, F_SETFL, F_SETLK
 #include <limits.h>   // for LONG_MAX
 #include <poll.h>     // for pollfd, poll, POLLIN, POLLOUT
+#include <stdbool.h> // for bool
 #include <stdio.h>    // for fclose, fileno, size_t, NULL, fopen, remove
 #include <stdlib.h>   // for free, calloc, malloc
 #include <string.h>   // for strcmp, strerror, strlen, strdup, memcpy
 #include <sys/stat.h> // for stat, fstat, S_ISDIR
+#include <time.h>     // for clock_gettime, CLOCK_MONOTONIC, timespec
 #include <unistd.h>   // for access, read, rmdir, write
 
 #include "fapi_int.h"      // for FAPI_WRITE
@@ -29,6 +31,185 @@
 #define LOGMODULE fapi
 #include "util-io/io.h" // for TEMP_RETRY
 #include "util/log.h"   // for LOG_ERROR, SAFE_FREE, LOG_TRACE, goto_error
+
+static uint64_t
+ifapi_io_now_ns(void) {
+    struct timespec now;
+
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (uint64_t)now.tv_sec * 1000000000ULL + (uint64_t)now.tv_nsec;
+}
+
+const char *
+ifapi_io_stage_name(IFAPI_IO_STAGE stage) {
+    switch (stage) {
+    case IFAPI_IO_STAGE_IDLE:
+        return "idle";
+    case IFAPI_IO_STAGE_READ_OPEN:
+        return "key-store-read-open";
+    case IFAPI_IO_STAGE_READ_STAT:
+        return "key-store-read-stat";
+    case IFAPI_IO_STAGE_READ_DIR:
+        return "key-store-read-directory-check";
+    case IFAPI_IO_STAGE_READ_LOCK:
+        return "key-store-read-lock";
+    case IFAPI_IO_STAGE_READ_BUFFER:
+        return "key-store-read-buffer-allocation";
+    case IFAPI_IO_STAGE_READ_NONBLOCK:
+        return "key-store-read-nonblocking";
+    case IFAPI_IO_STAGE_READ_READ:
+        return "key-store-read-io";
+    case IFAPI_IO_STAGE_READ_CLOSE:
+        return "key-store-read-close";
+    case IFAPI_IO_STAGE_WRITE_BUFFER:
+        return "key-store-write-buffer-allocation";
+    case IFAPI_IO_STAGE_WRITE_OPEN:
+        return "key-store-write-open";
+    case IFAPI_IO_STAGE_WRITE_FDOPEN:
+        return "key-store-write-fdopen";
+    case IFAPI_IO_STAGE_WRITE_LOCK:
+        return "key-store-write-lock";
+    case IFAPI_IO_STAGE_WRITE_NONBLOCK:
+        return "key-store-write-nonblocking";
+    case IFAPI_IO_STAGE_WRITE_WRITE:
+        return "key-store-write-io";
+    case IFAPI_IO_STAGE_WRITE_CLOSE:
+        return "key-store-write-close";
+    case IFAPI_IO_STAGE_RESET:
+        return "key-store-reset";
+    default:
+        return "unknown";
+    }
+}
+
+static void
+ifapi_io_audit_stage(IFAPI_IO *io, IFAPI_IO_STAGE stage) {
+    if (io == NULL)
+        return;
+    io->audit.stage = stage;
+    if (stage < IFAPI_IO_STAGE_COUNT)
+        io->audit.stage_attempts[stage]++;
+}
+
+static void
+ifapi_io_audit_failure(IFAPI_IO *io, IFAPI_IO_STAGE stage) {
+    if (io == NULL)
+        return;
+    io->audit.failed++;
+    if (stage < IFAPI_IO_STAGE_COUNT)
+        io->audit.stage_failures[stage]++;
+}
+
+static void
+ifapi_io_audit_acquire_start(IFAPI_IO *io) {
+    if (io != NULL)
+        io->audit.acquire_start_ns = ifapi_io_now_ns();
+}
+
+static void
+ifapi_io_audit_acquire_end(IFAPI_IO *io, IFAPI_IO_STAGE stage, bool succeeded) {
+    uint64_t elapsed;
+
+    if (io == NULL)
+        return;
+    elapsed = ifapi_io_now_ns() - io->audit.acquire_start_ns;
+    io->audit.acquire_ns_total += elapsed;
+    if (elapsed > io->audit.acquire_ns_max)
+        io->audit.acquire_ns_max = elapsed;
+    if (!succeeded)
+        ifapi_io_audit_failure(io, stage);
+}
+
+static void
+ifapi_io_audit_opened(IFAPI_IO *io, IFAPI_IO_STAGE stage, int fd) {
+    if (io == NULL)
+        return;
+    io->audit.opened++;
+    io->audit.live++;
+    if (io->audit.live > io->audit.peak_live)
+        io->audit.peak_live = io->audit.live;
+    io->audit.fd = fd;
+    io->audit.acquire_stage = stage;
+    io->audit.stage = stage;
+}
+
+static void
+ifapi_io_audit_closed(IFAPI_IO *io, IFAPI_IO_STAGE stage, int fd) {
+    if (io == NULL)
+        return;
+    if (io->audit.live > 0)
+        io->audit.live--;
+    io->audit.closed++;
+    if (io->audit.fd == fd)
+        io->audit.fd = -1;
+    io->audit.stage = stage;
+}
+
+uint64_t
+ifapi_io_audit_live(const IFAPI_IO *io) {
+    return io == NULL ? 0 : io->audit.live;
+}
+
+int
+ifapi_io_audit_verify(const IFAPI_IO *io) {
+    int fd;
+
+    if (io == NULL)
+        return -1;
+    if ((io->stream != NULL) != (io->audit.live == 1))
+        return -1;
+    if (io->stream == NULL)
+        return 0;
+    fd = fileno(io->stream);
+    if (fd < 0 || fcntl(fd, F_GETFD) == -1 || io->audit.fd != fd)
+        return -1;
+    return 0;
+}
+
+void
+ifapi_io_audit_report(const IFAPI_IO *io, const char *phase) {
+    if (io == NULL || io->audit.live == 0)
+        return;
+    LOG_ERROR("Key-store handle leak in %s: acquire_stage=%s current_stage=%s fd=%d "
+              "live=%llu opened=%llu closed=%llu",
+              phase != NULL ? phase : "unknown",
+              ifapi_io_stage_name(io->audit.acquire_stage),
+              ifapi_io_stage_name(io->audit.stage), io->audit.fd,
+              (unsigned long long)io->audit.live, (unsigned long long)io->audit.opened,
+              (unsigned long long)io->audit.closed);
+}
+
+static void
+ifapi_io_close_stream(IFAPI_IO *io, IFAPI_IO_STAGE stage) {
+    int fd;
+    int close_rc;
+
+    if (io == NULL || io->stream == NULL)
+        return;
+    fd = fileno(io->stream);
+    close_rc = fclose(io->stream);
+    if (close_rc != 0)
+        LOG_ERROR("Closing key-store stream failed: %s", strerror(errno));
+    io->stream = NULL;
+    ifapi_io_audit_closed(io, stage, fd);
+}
+
+void
+ifapi_io_reset(IFAPI_IO *io) {
+    if (io == NULL)
+        return;
+    if (io->stream != NULL) {
+        ifapi_io_audit_report(io, "ifapi_io_reset");
+        ifapi_io_close_stream(io, IFAPI_IO_STAGE_RESET);
+    }
+    SAFE_FREE(io->char_rbuffer);
+    io->char_buffer = NULL;
+    io->buffer_length = 0;
+    io->buffer_idx = 0;
+    io->pollevents = 0;
+    io->audit.stage = IFAPI_IO_STAGE_IDLE;
+    io->audit.fd = -1;
+}
 
 /** Determine if a sub file in directory is also a directory
  *
@@ -113,23 +294,30 @@ ifapi_io_read_async(struct IFAPI_IO *io, const char *filename) {
         return TSS2_FAPI_RC_IO_ERROR;
     }
 
+    ifapi_io_audit_stage(io, IFAPI_IO_STAGE_READ_OPEN);
+    ifapi_io_audit_acquire_start(io);
     io->stream = fopen(filename, "rt");
     if (io->stream == NULL) {
+        ifapi_io_audit_acquire_end(io, IFAPI_IO_STAGE_READ_OPEN, false);
         LOG_ERROR("Open file \"%s\": %s", filename, strerror(errno));
         return TSS2_FAPI_RC_IO_ERROR;
     }
+    ifapi_io_audit_acquire_end(io, IFAPI_IO_STAGE_READ_OPEN, true);
+    ifapi_io_audit_opened(io, IFAPI_IO_STAGE_READ_OPEN, fileno(io->stream));
 
+    ifapi_io_audit_stage(io, IFAPI_IO_STAGE_READ_STAT);
     if (fstat(fileno(io->stream), &statbuf) == -1) {
-        fclose(io->stream);
-        io->stream = NULL;
+        ifapi_io_audit_failure(io, IFAPI_IO_STAGE_READ_STAT);
+        ifapi_io_close_stream(io, IFAPI_IO_STAGE_READ_CLOSE);
         LOG_ERROR("Execute fstat for \"%s\".", filename);
         return TSS2_FAPI_RC_IO_ERROR;
     }
 
     /* Check whether file is a directory. */
+    ifapi_io_audit_stage(io, IFAPI_IO_STAGE_READ_DIR);
     if (S_ISDIR(statbuf.st_mode)) {
-        fclose(io->stream);
-        io->stream = NULL;
+        ifapi_io_audit_failure(io, IFAPI_IO_STAGE_READ_DIR);
+        ifapi_io_close_stream(io, IFAPI_IO_STAGE_READ_CLOSE);
         LOG_ERROR("\"%s\" is a directory.", filename);
         return TSS2_FAPI_RC_IO_ERROR;
     }
@@ -138,35 +326,38 @@ ifapi_io_read_async(struct IFAPI_IO *io, const char *filename) {
     flock.l_type = F_RDLCK;
     flock.l_whence = SEEK_SET;
 
+    ifapi_io_audit_stage(io, IFAPI_IO_STAGE_READ_LOCK);
     if (fcntl(fileno(io->stream), F_SETLK, &flock) == -1) {
+        ifapi_io_audit_failure(io, IFAPI_IO_STAGE_READ_LOCK);
         LOG_ERROR("File \"%s\" could not be locked: %s", filename, strerror(errno));
-        fclose(io->stream);
-        io->stream = NULL;
+        ifapi_io_close_stream(io, IFAPI_IO_STAGE_READ_CLOSE);
         return TSS2_FAPI_RC_IO_ERROR;
     }
 
     long length = statbuf.st_size;
 
+    ifapi_io_audit_stage(io, IFAPI_IO_STAGE_READ_BUFFER);
     io->char_rbuffer = malloc(length + 1);
     if (io->char_rbuffer == NULL) {
-        fclose(io->stream);
-        io->stream = NULL;
+        ifapi_io_audit_failure(io, IFAPI_IO_STAGE_READ_BUFFER);
+        ifapi_io_close_stream(io, IFAPI_IO_STAGE_READ_CLOSE);
         LOG_ERROR("Memory could not be allocated. %li bytes requested", length + 1);
         return TSS2_FAPI_RC_MEMORY;
     }
 
+    ifapi_io_audit_stage(io, IFAPI_IO_STAGE_READ_NONBLOCK);
     int flags = fcntl(fileno(io->stream), F_GETFL, 0);
     if (flags == -1) {
         SAFE_FREE(io->char_rbuffer);
-        fclose(io->stream);
-        io->stream = NULL;
+        ifapi_io_audit_failure(io, IFAPI_IO_STAGE_READ_NONBLOCK);
+        ifapi_io_close_stream(io, IFAPI_IO_STAGE_READ_CLOSE);
         LOG_ERROR("fcntl failed with %d", errno);
         return TSS2_FAPI_RC_IO_ERROR;
     }
     if (fcntl(fileno(io->stream), F_SETFL, flags | O_NONBLOCK) == -1) {
         SAFE_FREE(io->char_rbuffer);
-        fclose(io->stream);
-        io->stream = NULL;
+        ifapi_io_audit_failure(io, IFAPI_IO_STAGE_READ_NONBLOCK);
+        ifapi_io_close_stream(io, IFAPI_IO_STAGE_READ_CLOSE);
         LOG_ERROR("fcntl failed with %d", errno);
         return TSS2_FAPI_RC_IO_ERROR;
     }
@@ -202,14 +393,16 @@ ifapi_io_read_finish(struct IFAPI_IO *io, uint8_t **buffer, size_t *length) {
         return_error(TSS2_FAPI_RC_BAD_REFERENCE, "Bad referenced passed.");
     }
 
+    ifapi_io_audit_stage(io, IFAPI_IO_STAGE_READ_READ);
     ssize_t ret = read(fileno(io->stream), &io->char_rbuffer[io->buffer_idx],
                        io->buffer_length - io->buffer_idx);
     if (ret < 0 && (errno == EINTR || errno == EAGAIN))
         return TSS2_FAPI_RC_TRY_AGAIN;
 
     if (ret < 0) {
+        ifapi_io_audit_failure(io, IFAPI_IO_STAGE_READ_READ);
         LOG_ERROR("Error reading from file: %i.", errno);
-        fclose(io->stream);
+        ifapi_io_close_stream(io, IFAPI_IO_STAGE_READ_CLOSE);
         io->pollevents = 0;
         SAFE_FREE(io->char_rbuffer);
         return TSS2_FAPI_RC_IO_ERROR;
@@ -220,10 +413,11 @@ ifapi_io_read_finish(struct IFAPI_IO *io, uint8_t **buffer, size_t *length) {
     if (io->buffer_idx < io->buffer_length)
         return TSS2_FAPI_RC_TRY_AGAIN;
 
-    fclose(io->stream);
+    ifapi_io_close_stream(io, IFAPI_IO_STAGE_READ_CLOSE);
 
     if (!buffer) {
         LOG_WARNING("The old file read API is still being used");
+        SAFE_FREE(io->char_rbuffer);
         return TSS2_RC_SUCCESS;
     }
     *buffer = (uint8_t *)io->char_rbuffer;
@@ -261,6 +455,7 @@ ifapi_io_write_async(struct IFAPI_IO *io,
 
     io->buffer_length = length;
     io->buffer_idx = 0;
+    ifapi_io_audit_stage(io, IFAPI_IO_STAGE_WRITE_BUFFER);
     io->char_rbuffer = malloc(length);
     if (io->char_rbuffer == NULL) {
         LOG_ERROR("Memory could not be allocated. %zi bytes requested", length);
@@ -268,14 +463,23 @@ ifapi_io_write_async(struct IFAPI_IO *io,
     }
     memcpy(io->char_rbuffer, buffer, length);
 
+    ifapi_io_audit_stage(io, IFAPI_IO_STAGE_WRITE_OPEN);
+    ifapi_io_audit_acquire_start(io);
     fd = open(filename, O_WRONLY | O_CREAT | O_TRUNC, 0664);
     if (fd == -1) {
+        ifapi_io_audit_acquire_end(io, IFAPI_IO_STAGE_WRITE_OPEN, false);
         goto_error(r, TSS2_FAPI_RC_IO_ERROR, "Open file \"%s\" for writing: %s", error, filename,
                    strerror(errno));
     }
+    ifapi_io_audit_acquire_end(io, IFAPI_IO_STAGE_WRITE_OPEN, true);
+    ifapi_io_audit_opened(io, IFAPI_IO_STAGE_WRITE_OPEN, fd);
 
+    ifapi_io_audit_stage(io, IFAPI_IO_STAGE_WRITE_FDOPEN);
     io->stream = fdopen(fd, "wt");
     if (io->stream == NULL) {
+        ifapi_io_audit_failure(io, IFAPI_IO_STAGE_WRITE_FDOPEN);
+        close(fd);
+        ifapi_io_audit_closed(io, IFAPI_IO_STAGE_WRITE_FDOPEN, fd);
         goto_error(r, TSS2_FAPI_RC_IO_ERROR, "Open file \"%s\" for writing: %s", error, filename,
                    strerror(errno));
     }
@@ -283,8 +487,10 @@ ifapi_io_write_async(struct IFAPI_IO *io,
     flock.l_type = F_WRLCK;
     flock.l_whence = SEEK_SET;
 
+    ifapi_io_audit_stage(io, IFAPI_IO_STAGE_WRITE_LOCK);
     if (fcntl(fileno(io->stream), F_SETLK, &flock) == -1) {
-        fclose(io->stream);
+        ifapi_io_audit_failure(io, IFAPI_IO_STAGE_WRITE_LOCK);
+        ifapi_io_close_stream(io, IFAPI_IO_STAGE_WRITE_CLOSE);
         goto_error(r, TSS2_FAPI_RC_IO_ERROR, "File \"%s\" could not be locked: %s", error, filename,
                    strerror(errno));
     }
@@ -292,12 +498,16 @@ ifapi_io_write_async(struct IFAPI_IO *io,
     /* Use non blocking IO, so asynchronous write will be needed */
     int rc, flags = fcntl(fileno(io->stream), F_GETFL, 0);
     if (flags < 0) {
-        fclose(io->stream);
+        ifapi_io_audit_stage(io, IFAPI_IO_STAGE_WRITE_NONBLOCK);
+        ifapi_io_audit_failure(io, IFAPI_IO_STAGE_WRITE_NONBLOCK);
+        ifapi_io_close_stream(io, IFAPI_IO_STAGE_WRITE_CLOSE);
         goto_error(r, TSS2_FAPI_RC_IO_ERROR, "fcntl failed with %d", error, errno);
     }
+    ifapi_io_audit_stage(io, IFAPI_IO_STAGE_WRITE_NONBLOCK);
     rc = fcntl(fileno(io->stream), F_SETFL, flags | O_NONBLOCK);
     if (rc < 0) {
-        fclose(io->stream);
+        ifapi_io_audit_failure(io, IFAPI_IO_STAGE_WRITE_NONBLOCK);
+        ifapi_io_close_stream(io, IFAPI_IO_STAGE_WRITE_CLOSE);
         goto_error(r, TSS2_FAPI_RC_IO_ERROR, "fcntl failed with %d", error, errno);
     }
     return TSS2_RC_SUCCESS;
@@ -325,14 +535,16 @@ ifapi_io_write_finish(struct IFAPI_IO *io) {
     else
         ifapi_io_retry = IFAPI_IO_RETRIES;
 
+    ifapi_io_audit_stage(io, IFAPI_IO_STAGE_WRITE_WRITE);
     ssize_t ret = write(fileno(io->stream), &io->char_rbuffer[io->buffer_idx],
                         io->buffer_length - io->buffer_idx);
     if (ret < 0 && (errno == EINTR || errno == EAGAIN))
         return TSS2_FAPI_RC_TRY_AGAIN;
 
     if (ret < 0) {
+        ifapi_io_audit_failure(io, IFAPI_IO_STAGE_WRITE_WRITE);
         LOG_ERROR("Error writing to file: %i.", errno);
-        fclose(io->stream);
+        ifapi_io_close_stream(io, IFAPI_IO_STAGE_WRITE_CLOSE);
         io->pollevents = 0;
         SAFE_FREE(io->char_rbuffer);
         return TSS2_FAPI_RC_IO_ERROR;
@@ -344,7 +556,7 @@ ifapi_io_write_finish(struct IFAPI_IO *io) {
         return TSS2_FAPI_RC_TRY_AGAIN;
 
     SAFE_FREE(io->char_rbuffer);
-    fclose(io->stream);
+    ifapi_io_close_stream(io, IFAPI_IO_STAGE_WRITE_CLOSE);
 
     return TSS2_RC_SUCCESS;
 }

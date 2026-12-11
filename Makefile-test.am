@@ -2762,3 +2762,28 @@ endif #ENABLE_INTEGRATION
 
 check-device:
 	$(MAKE) -j1 check
+
+if FAPI
+check_PROGRAMS += test/unit/fapi-key-handle-lifecycle
+TESTS += test/unit/fapi-key-handle-lifecycle
+
+test_unit_fapi_key_handle_lifecycle_CFLAGS = $(TESTS_CFLAGS) $(JSONC_CFLAGS)
+test_unit_fapi_key_handle_lifecycle_LDADD = $(TESTS_LDADD)
+test_unit_fapi_key_handle_lifecycle_LDFLAGS = $(TESTS_LDFLAGS) $(JSONC_LIBS) $(CURL_LIBS) \
+                                             $(UUID_LIBS)
+test_unit_fapi_key_handle_lifecycle_SOURCES = test/unit/fapi-key-handle-lifecycle.c \
+                                              src/tss2-fapi/ifapi_json_deserialize.c \
+                                              src/tss2-fapi/ifapi_json_serialize.c \
+                                              src/tss2-fapi/ifapi_ima_eventlog.c \
+                                              src/tss2-fapi/ifapi_eventlog_system.c \
+                                              src/tss2-fapi/ifapi_json_eventlog_serialize.c \
+                                              src/tss2-fapi/ifapi_policy_json_deserialize.c \
+                                              src/tss2-fapi/ifapi_policy_json_serialize.c \
+                                              src/tss2-fapi/tpm_json_deserialize.c \
+                                              src/tss2-fapi/tpm_json_serialize.c \
+                                              src/tss2-fapi/fapi_crypto.c \
+                                              src/tss2-fapi/ifapi_eventlog.c \
+                                              src/tss2-fapi/ifapi_helpers.c \
+                                              src/tss2-fapi/ifapi_keystore.c \
+                                              src/tss2-fapi/ifapi_io.c
+endif FAPI

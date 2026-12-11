@@ -1,0 +1,25 @@
+[==========] tests: Running 4 test(s).
+[ RUN      ] check_io_read_async
+ERROR:fapi:/home/dev/feedback/uid80388/src/tss2-fapi/ifapi_io.c:293:ifapi_io_read_async() rbuffer still in use; maybe use of old API. 
+ERROR:fapi:/home/dev/feedback/uid80388/src/tss2-fapi/ifapi_io.c:302:ifapi_io_read_async() Open file "tss_unit_dummyf": Success 
+ERROR:fapi:/home/dev/feedback/uid80388/src/tss2-fapi/ifapi_io.c:302:ifapi_io_read_async() Open file "tss_unit_dummyf": Success 
+ERROR:fapi:/home/dev/feedback/uid80388/src/tss2-fapi/ifapi_io.c:332:ifapi_io_read_async() File "tss_unit_dummyf" could not be locked: Resource temporarily unavailable 
+ERROR:fapi:/home/dev/feedback/uid80388/src/tss2-fapi/ifapi_io.c:344:ifapi_io_read_async() Memory could not be allocated. 632 bytes requested 
+ERROR:fapi:/home/dev/feedback/uid80388/src/tss2-fapi/ifapi_io.c:361:ifapi_io_read_async() fcntl failed with 0 
+[       OK ] check_io_read_async
+[ RUN      ] check_io_read_finish
+ERROR:fapi:/home/dev/feedback/uid80388/src/tss2-fapi/ifapi_io.c:404:ifapi_io_read_finish() Error reading from file: 0. 
+WARNING:fapi:/home/dev/feedback/uid80388/src/tss2-fapi/ifapi_io.c:419:ifapi_io_read_finish() The old file read API is still being used 
+[       OK ] check_io_read_finish
+[ RUN      ] check_io_write_async
+ERROR:fapi:/home/dev/feedback/uid80388/src/tss2-fapi/ifapi_io.c:452:ifapi_io_write_async() rbuffer still in use; maybe use of old API. 
+ERROR:fapi:/home/dev/feedback/uid80388/src/tss2-fapi/ifapi_io.c:461:ifapi_io_write_async() Memory could not be allocated. 0 bytes requested 
+ERROR:fapi:/home/dev/feedback/uid80388/src/tss2-fapi/ifapi_io.c:471:ifapi_io_write_async() ErrorCode (0x0006000a) Open file "tss_unit_dummyf" for writing: Success 
+ERROR:fapi:/home/dev/feedback/uid80388/src/tss2-fapi/ifapi_io.c:494:ifapi_io_write_async() ErrorCode (0x0006000a) File "tss_unit_dummyf" could not be locked: Resource temporarily unavailable 
+ERROR:fapi:/home/dev/feedback/uid80388/src/tss2-fapi/ifapi_io.c:511:ifapi_io_write_async() ErrorCode (0x0006000a) fcntl failed with 0 
+[       OK ] check_io_write_async
+[ RUN      ] check_io_write_finish
+ERROR:fapi:/home/dev/feedback/uid80388/src/tss2-fapi/ifapi_io.c:546:ifapi_io_write_finish() Error writing to file: 0. 
+[       OK ] check_io_write_finish
+[==========] tests: 4 test(s) run.
+[  PASSED  ] 4 test(s).

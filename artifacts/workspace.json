@@ -1,0 +1,17 @@
+{
+  "root": "/home/dev/feedback/uid80388",
+  "B": "/home/dev/feedback/uid80388",
+  "sha": "4cac4db42484474e8ef13a0184fcb898f5c89d88",
+  "wslDistro": "Ubuntu-26.04",
+  "source": {
+    "owner": "tpm2-software",
+    "repo": "tpm2-tss",
+    "sha": "4cac4db42484474e8ef13a0184fcb898f5c89d88"
+  },
+  "fork": {
+    "owner": "RobertaWilde",
+    "repo": "tpm2-tss",
+    "cloneUrl": "https://github.com/RobertaWilde/tpm2-tss.git"
+  },
+  "at": "2026-12-10T23:52:04.459Z"
+}

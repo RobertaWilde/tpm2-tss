@@ -140,6 +140,8 @@ Fapi_Initialize_Async(FAPI_CONTEXT **context, char const *uri) {
 
 cleanup_return:
     if (r)
+        ifapi_io_reset(&(*context)->io);
+    if (r)
         SAFE_FREE(*context);
     LOG_TRACE("finished");
     return r;
@@ -387,6 +389,12 @@ cleanup_return:
         SAFE_FREE(command->pathlist[i]);
     }
     SAFE_FREE(command->pathlist);
+
+    if ((*context)->esys) {
+        ifapi_session_clean(*context);
+        ifapi_primary_clean(*context);
+    }
+    ifapi_io_reset(&(*context)->io);
 
     if ((*context)->esys) {
         Esys_GetTcti((*context)->esys, &fapi_tcti);
